@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../layout/feature_layout.dart';
+import '../../../core/brand_colors.dart';
 import '../../../widgets/app_brand_header.dart';
 import '../../../widgets/app_feedback.dart';
 import '../../../widgets/app_status_badge.dart';
@@ -14,11 +15,9 @@ import '../data/payments_api.dart';
 import '../models/payment_models.dart';
 import '../models/payment_preview.dart';
 import '../models/payment_transaction.dart';
-import 'chapa_checkout_screen.dart';
 import 'payment_providers_screen.dart';
 import 'payment_strings.dart';
-import 'widgets/payment_actions.dart';
-import 'widgets/pending_payment_card.dart';
+import 'pending_payments_screen.dart';
 import 'widgets/payment_form_card.dart';
 import 'widgets/payment_state.dart';
 
@@ -28,8 +27,6 @@ class PaymentScreen extends StatefulWidget {
   @override
   State<PaymentScreen> createState() => _PaymentScreenState();
 }
-
-enum _PaymentAction { resume, check, cancel }
 
 class _PaymentScreenState extends State<PaymentScreen>
     with WidgetsBindingObserver {
@@ -47,17 +44,15 @@ class _PaymentScreenState extends State<PaymentScreen>
   bool _requestedOwn = true;
   bool _loading = false;
   bool _previewLoading = false;
-  bool _recoveryLoading = false;
   bool _checkoutOpen = false;
   bool _checkedPending = false;
 
   int _quantity = 0;
 
-  PaymentTransaction? _outcome;
-  _PaymentAction? _pendingNotice;
+  bool _targetPending = false;
 
   bool get _busy =>
-      _loading || _previewLoading || _recoveryLoading || _checkoutOpen;
+      _loading || _previewLoading || _checkoutOpen;
 
   bool get _isOwnVehicle =>
       _driver != null && _driver!.driverId == currentUser?.driverId;
@@ -93,7 +88,6 @@ class _PaymentScreenState extends State<PaymentScreen>
   Future<void> _load({
     String? plate,
     bool own = false,
-    bool reconcile = true,
   }) async {
     if (_busy) return;
 
@@ -107,11 +101,9 @@ class _PaymentScreenState extends State<PaymentScreen>
       _checkedPending = false;
       _driver = null;
       _preview = null;
-      _pending = [];
       _quantity = 0;
       _error = null;
-      _outcome = null;
-      _pendingNotice = null;
+      _targetPending = false;
     });
 
     try {
@@ -151,7 +143,7 @@ class _PaymentScreenState extends State<PaymentScreen>
         _loading = false;
         _previewLoading = true;
       });
-      final pending = await fetchPendingPayments(reconcile: reconcile);
+      final pending = await fetchPendingPayments(reconcile: false);
       if (!mounted) return;
       setState(() {
         _pending = pending;
@@ -160,16 +152,29 @@ class _PaymentScreenState extends State<PaymentScreen>
 
       final driver = _driver;
       if (driver == null || driver.plateNumber == null ||
-          driver.plateNumber!.isEmpty ||
-          pending.any((item) => item.driverId == driver.driverId)) {
+          driver.plateNumber!.isEmpty) {
         return;
       }
-      final preview = await _requestPreview(driver: driver, quantity: 0);
-      if (!mounted) return;
-      setState(() {
-        _preview = preview;
-        _quantity = preview.breakdown.prepaidQuantity;
-      });
+      try {
+        final preview = await _requestPreview(driver: driver, quantity: 0);
+        if (!mounted) return;
+        setState(() {
+          _preview = preview;
+          _quantity = preview.breakdown.prepaidQuantity;
+        });
+      } catch (error) {
+        final failure = paymentFailure(error);
+        if (!failure.isTargetPending) rethrow;
+        if (!mounted) return;
+        setState(() => _targetPending = true);
+      }
+      // Only the selected vehicle was reconciled by preview. Refresh the
+      // payer's stored list so a resolved transaction disappears immediately.
+      if (_targetPending || pending.any((item) => item.driverId == driver.driverId)) {
+        final latest = await fetchPendingPayments(reconcile: false);
+        if (!mounted) return;
+        setState(() => _pending = latest);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = paymentFailure(error));
@@ -218,7 +223,7 @@ class _PaymentScreenState extends State<PaymentScreen>
 
     FocusScope.of(context).unfocus();
 
-    await _load(plate: plate, reconcile: false);
+    await _load(plate: plate);
   }
 
   Future<void> _returnToOwnVehicle() async {
@@ -228,7 +233,7 @@ class _PaymentScreenState extends State<PaymentScreen>
 
     _searchController.text = _ownPlate ?? '';
 
-    await _load(own: true, reconcile: false);
+    await _load(own: true);
   }
 
   Future<void> _refresh() async {
@@ -245,7 +250,7 @@ class _PaymentScreenState extends State<PaymentScreen>
         driver.plateNumber == null ||
         !_matchesSelectedPlate ||
         !_checkedPending ||
-        _pending.any((item) => item.driverId == driver.driverId) ||
+        _targetPending ||
         quantity < 0 ||
         quantity > 2147483647) {
       return;
@@ -256,8 +261,7 @@ class _PaymentScreenState extends State<PaymentScreen>
       _preview = null;
       _previewLoading = true;
       _error = null;
-      _outcome = null;
-      _pendingNotice = null;
+
     });
 
     try {
@@ -272,8 +276,13 @@ class _PaymentScreenState extends State<PaymentScreen>
     } catch (error) {
       if (!mounted) return;
 
+      final failure = paymentFailure(error);
       setState(() {
-        _error = paymentFailure(error);
+        if (failure.isTargetPending) {
+          _targetPending = true;
+        } else {
+          _error = failure;
+        }
       });
     } finally {
       if (mounted) {
@@ -290,7 +299,7 @@ class _PaymentScreenState extends State<PaymentScreen>
         !preview.isPayable ||
         !_matchesSelectedPlate ||
         !_checkedPending ||
-        _pending.isNotEmpty) {
+        _targetPending) {
       return;
     }
 
@@ -299,7 +308,6 @@ class _PaymentScreenState extends State<PaymentScreen>
     setState(() {
       _checkoutOpen = true;
       _error = null;
-      _outcome = null;
     });
 
     PaymentTransaction? result;
@@ -316,113 +324,45 @@ class _PaymentScreenState extends State<PaymentScreen>
       if (mounted) setState(() => _checkoutOpen = false);
     }
     if (!mounted) return;
-    await _finishAction(result, failure: failure);
-  }
-
-  Future<void> _recover(
-    PaymentTransaction transaction,
-    _PaymentAction action,
-  ) async {
-    if (_busy) return;
-    if (action == _PaymentAction.cancel) {
-      if (!await confirmPaymentCancellation(context) || !mounted || _busy) {
-        return;
-      }
-    }
-
-    setState(() {
-      _recoveryLoading = true;
-      _error = null;
-      _outcome = null;
-      _pendingNotice = null;
-    });
-
-    PaymentRequestException? failure;
-    PaymentTransaction? result;
-    try {
-      final response = switch (action) {
-        _PaymentAction.resume => await resumePayment(transaction.id),
-        _PaymentAction.check => await checkPaymentStatus(transaction),
-        _PaymentAction.cancel => await cancelPayment(transaction.id),
-      };
-      result = response;
-      if (!mounted) return;
-      if (action == _PaymentAction.resume &&
-          !response.isTerminal &&
-          response.canResume) {
-        result = await openChapaCheckout(context, response);
-      }
-    } catch (error) {
-      failure = paymentFailure(error);
-    } finally {
-      if (mounted) setState(() => _recoveryLoading = false);
-    }
+    await _refresh();
     if (!mounted) return;
-
-    // If the request timed out, preserve the previous transaction identity
-    // and reload. Never assume a failed HTTP request closed a payment.
-    await _finishAction(
-      result ?? transaction,
-      action: action,
-      failure: failure,
-    );
-  }
-
-  Future<void> _finishAction(
-    PaymentTransaction? transaction, {
-    _PaymentAction? action,
-    PaymentRequestException? failure,
-  }) async {
-    await _load(own: _requestedOwn, plate: _requestedPlate, reconcile: false);
-    if (!mounted) return;
-
-    var latest = transaction;
-    if (latest != null && latest.isUnresolved && _checkedPending) {
-      final transactionId = latest.id;
-      final pendingMatches = _pending.where((item) => item.id == transactionId);
-      if (pendingMatches.isNotEmpty) {
-        latest = pendingMatches.first;
-      } else {
-        // The pending-list check may itself have closed the transaction.
-        // Fetch its final status instead of guessing from disappearance.
-        setState(() => _recoveryLoading = true);
-        try {
-          final confirmed = await fetchPaymentTransaction(transactionId);
-          latest = confirmed;
-          if (!mounted) return;
-          if (confirmed.isUnresolved) {
-            setState(() {
-              _pending = [..._pending, confirmed];
-              _preview = null;
-            });
-          }
-        } catch (error) {
-          failure ??= paymentFailure(error);
-          if (!mounted) return;
-          // Block new payments until an uncertain outcome is checked again.
-          setState(() {
-            _checkedPending = false;
-            _preview = null;
-          });
-        } finally {
-          if (mounted) setState(() => _recoveryLoading = false);
+    if (result?.isTerminal == true) {
+      await _openPendingPayments(result: result);
+    } else if (failure != null) {
+      final problem = failure;
+      setState(() {
+        if (problem.isTargetPending) {
+          _targetPending = true;
+        } else {
+          _error = problem;
         }
-      }
+      });
     }
+  }
 
-    if (!mounted) return;
-    final outcome = latest;
-    setState(() {
-      if (outcome?.isTerminal == true) {
-        _outcome = outcome;
-        _pendingNotice = null;
-      } else if (action != null && _pending.isNotEmpty) {
-        _pendingNotice = action;
-      }
-      if (failure != null && _error == null && outcome?.isTerminal != true) {
-        _error = failure;
-      }
-    });
+  Future<void> _openPendingPayments({PaymentTransaction? result}) async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    final driver = _driver;
+    final externalPlate = _targetPending &&
+        !_pending.any((item) => item.driverId == driver?.driverId)
+        ? driver?.plateNumber
+        : null;
+    setState(() => _checkoutOpen = true);
+    try {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PendingPaymentsScreen(
+            initialPending: _pending,
+            initialResult: result,
+            blockedDriver: externalPlate != null ? driver : null,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checkoutOpen = false);
+    }
+    if (mounted) await _refresh();
   }
 
   VisibleCoverage _toCoverage(DriverSummary driver) {
@@ -451,11 +391,10 @@ class _PaymentScreenState extends State<PaymentScreen>
   Widget build(BuildContext context) {
     final driver = _driver;
     final error = _error;
-    final outcome = _outcome;
-    final selectedPending = _pending.where((item) =>
-        driver != null && item.driverId == driver.driverId).toList();
-    final otherPending = _pending.where((item) =>
-        driver == null || item.driverId != driver.driverId).toList();
+    final showPending = _pending.isNotEmpty || _targetPending;
+    final pendingLabel = _pending.isEmpty
+        ? PaymentStrings.pendingPayment
+        : '${PaymentStrings.pendingPayments} (${_pending.length})';
 
     return FeatureLayout(
       title: PaymentStrings.title,
@@ -477,29 +416,39 @@ class _PaymentScreenState extends State<PaymentScreen>
           if (_loading)
             const AppLoading()
           else ...[
-            if (otherPending.isNotEmpty) ...[
-              for (final transaction in otherPending) ...[
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: ExpansionTile(
-                    key: ValueKey(transaction.id),
-                    title: Text(PaymentStrings.otherPendingPayment),
-                    subtitle: Text(
-                      '${transaction.plateNumber ?? transaction.reference}\n${PaymentStrings.resolveOtherPayment}',
+            if (showPending) ...[
+              Material(
+                color: EportBrandColors.dangerLight,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: EportBrandColors.danger.withValues(alpha: 0.25)),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _busy ? null : () => _openPendingPayments(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            color: EportBrandColors.danger, size: 24),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(pendingLabel,
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: EportBrandColors.danger,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            color: EportBrandColors.danger),
+                      ],
                     ),
-                    children: [
-                      PendingPaymentCard(
-                        transaction: transaction,
-                        busy: _busy,
-                        onResume: () => _recover(transaction, _PaymentAction.resume),
-                        onVerify: () => _recover(transaction, _PaymentAction.check),
-                        onCancel: () => _recover(transaction, _PaymentAction.cancel),
-                      ),
-                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-              ],
+              ),
+              const SizedBox(height: 14),
             ],
             if (driver != null) ...[
               RouteVehicleCard(
@@ -508,10 +457,6 @@ class _PaymentScreenState extends State<PaymentScreen>
                 onRefresh: _refresh,
               ),
               const SizedBox(height: 14),
-            ],
-            if (outcome != null) ...[
-              PaymentResultPanel(transaction: outcome),
-              const SizedBox(height: 8),
             ],
             if (error != null) ...[
               PaymentErrorPanel(
@@ -522,40 +467,7 @@ class _PaymentScreenState extends State<PaymentScreen>
               const SizedBox(height: 12),
             ],
             if (_previewLoading && !_checkedPending) const AppLoading(),
-            if (_recoveryLoading) ...[
-              const AppLoading(),
-              const SizedBox(height: 8),
-            ],
-            if (_pendingNotice != null && _pending.isNotEmpty && error == null) ...[
-                AppFeedback(
-                  message: switch (_pendingNotice!) {
-                    _PaymentAction.cancel => PaymentStrings.cancellationPending,
-                    _PaymentAction.resume => _pending.any((item) => item.canResume)
-                        ? PaymentStrings.stillPending
-                        : PaymentStrings.checkoutUnavailable,
-                    _PaymentAction.check => PaymentStrings.stillPending,
-                  },
-                  status: AppStatus.info,
-                ),
-                const SizedBox(height: 10),
-            ],
-            if (selectedPending.isNotEmpty) ...[
-              PaymentStatePanel(
-                state: PaymentIllustrationState.pending,
-                title: PaymentStrings.pendingPayment,
-                description: PaymentStrings.pendingDescription,
-              ),
-              for (final transaction in selectedPending) ...[
-                PendingPaymentCard(
-                  transaction: transaction,
-                  busy: _busy,
-                  onResume: () => _recover(transaction, _PaymentAction.resume),
-                  onVerify: () => _recover(transaction, _PaymentAction.check),
-                  onCancel: () => _recover(transaction, _PaymentAction.cancel),
-                ),
-                const SizedBox(height: 12),
-              ],
-            ] else if (driver != null &&
+            if (!_targetPending && driver != null &&
                 driver.plateNumber != null &&
                 _checkedPending &&
                 error?.isTargetPending != true) ...[
@@ -585,7 +497,7 @@ class _PaymentScreenState extends State<PaymentScreen>
                         onQuantityChanged: _busy || !matches
                             ? null
                             : _changeQuantity,
-                        onPay: _busy || !matches || _pending.isNotEmpty || _preview?.isPayable != true
+                        onPay: _busy || !matches || _targetPending || _preview?.isPayable != true
                             ? null
                             : _startPayment,
                       ),

@@ -146,7 +146,7 @@ class _ChapaCheckoutScreenState extends State<ChapaCheckoutScreen>
       mounted && _foreground && ModalRoute.of(context)?.isCurrent == true;
 
   void _returnIfSuccessful() {
-    if (_transaction.isSuccessful && _isVisible) {
+    if ((_transaction.isSuccessful || _transaction.checkoutClosed) && _isVisible) {
       Navigator.of(context).pop(_transaction);
     }
   }
@@ -216,9 +216,9 @@ class _ChapaCheckoutScreenState extends State<ChapaCheckoutScreen>
     } finally {
       if (mounted) {
         setState(() {
-        _checking = false;
-        _cancelling = false;
-      });
+          _checking = false;
+          _cancelling = false;
+        });
       }
     }
   }

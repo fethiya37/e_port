@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/brand_colors.dart';
 import '../../../../widgets/app_detail_row.dart';
+import '../../../../widgets/app_feedback.dart';
 import '../../../../widgets/app_status_badge.dart';
 import '../../../route_assignments/presentation/widgets/route_assignment_cards.dart';
 import '../../models/payment_transaction.dart';
@@ -75,6 +76,10 @@ class PendingPaymentCard extends StatelessWidget {
               status: AppStatus.warning,
             ),
           ),
+          if (transaction.checkoutClosed) ...[
+            const SizedBox(height: 10),
+            AppFeedback(message: PaymentStrings.checkoutClosedPending, status: AppStatus.info),
+          ],
           const Divider(height: 24),
           AppDetailRow(
             label: PaymentStrings.paymentReference,

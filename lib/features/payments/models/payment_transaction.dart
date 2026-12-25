@@ -42,6 +42,7 @@ class PaymentTransaction {
     this.coveredStart,
     this.coveredEnd,
     this.failureReason,
+    this.checkoutClosed = false,
   });
 
   final int id;
@@ -59,6 +60,7 @@ class PaymentTransaction {
   final String? coveredStart;
   final String? coveredEnd;
   final String? failureReason;
+  final bool checkoutClosed;
 
   final bool canResume;
   final bool canCheckStatus;
@@ -78,7 +80,7 @@ class PaymentTransaction {
 
   /// Only a checkout URL furnished by the authenticated E-Port API can be used.
   Uri? get checkoutUri {
-    if (isTerminal || !canResume || checkoutUrl == null) return null;
+    if (isTerminal || checkoutClosed || !canResume || checkoutUrl == null) return null;
     final uri = Uri.tryParse(checkoutUrl!);
     if (uri == null ||
         uri.scheme != 'https' ||
@@ -113,9 +115,10 @@ class PaymentTransaction {
       coveredStart: json['covered_start_date']?.toString(),
       coveredEnd: json['covered_end_date']?.toString(),
       failureReason: json['failure_reason']?.toString(),
-      canResume: !state.isTerminal && json['can_resume'] == true,
+      checkoutClosed: json['checkout_closed'] == true,
+      canResume: !state.isTerminal && json['checkout_closed'] != true && json['can_resume'] == true,
       canCheckStatus: !state.isTerminal && json['can_reconcile'] != false,
-      canCancel: !state.isTerminal && json['can_request_cancellation'] == true,
+      canCancel: !state.isTerminal && json['checkout_closed'] != true && json['can_request_cancellation'] == true,
       breakdown: breakdown is Map
           ? PaymentBreakdown.fromJson(Map<String, dynamic>.from(breakdown))
           : null,
@@ -146,7 +149,8 @@ class PaymentTransaction {
       checkoutUrl: null,
       canResume: false,
       canCheckStatus: !verifiedState.isTerminal,
-      canCancel: !verifiedState.isTerminal && canCancel,
+      canCancel: !verifiedState.isTerminal && canCancel && json['checkout_closed'] != true,
+      checkoutClosed: checkoutClosed || json['checkout_closed'] == true,
       driverId: driverId,
       vehicleId: vehicleId,
       driverName: driverName,

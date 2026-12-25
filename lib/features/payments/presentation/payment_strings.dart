@@ -50,14 +50,22 @@ abstract final class PaymentStrings {
 
   static String get cancellingPayment => t('Cancelling payment…', 'ክፍያው በመሰረዝ ላይ ነው…');
 
-  static String get otherPendingPayment => t(
-    'Pending payment for another vehicle',
-    'ለሌላ ተሽከርካሪ ያልተጠናቀቀ ክፍያ',
+  static String get pendingPayments => t('Pending payments', 'ያልተጠናቀቁ ክፍያዎች');
+
+  static String get backToPayments => t('Back to payments', 'ወደ ክፍያዎች ተመለስ');
+
+  static String get noPendingPayments => t('No pending payments', 'ያልተጠናቀቀ ክፍያ የለም');
+
+  static String get paymentResult => t('Payment result', 'የክፍያ ውጤት');
+
+  static String get checkoutClosedPending => t(
+    'Checkout closed. Waiting for final payment confirmation.',
+    'የክፍያ ገጹ ተዘግቷል። የመጨረሻ የክፍያ ማረጋገጫ በመጠባበቅ ላይ ነው።',
   );
 
-  static String get resolveOtherPayment => t(
-    'Resolve this payment before starting another.',
-    'ሌላ ክፍያ ከመጀመርዎ በፊት ይህን ክፍያ ያጠናቅቁ።',
+  static String get targetPaymentPending => t(
+    'This vehicle has a pending payment. Only the person who started it can manage it.',
+    'ለዚህ ተሽከርካሪ ያልተጠናቀቀ ክፍያ አለ። ክፍያውን የጀመረው ሰው ብቻ ማስተዳደር ይችላል።',
   );
 
   static String get pendingPayment => t('Pending payment', 'ያልተጠናቀቀ ክፍያ');
@@ -67,8 +75,8 @@ abstract final class PaymentStrings {
   static String get searchTitle => t('Find a vehicle', 'ተሽከርካሪ ይፈልጉ');
 
   static String get searchDescription => t(
-    'Enter the plate number of your vehicle or another vehicle in your association.',
-    'የእርስዎን ወይም በማኅበርዎ ውስጥ የሚገኝ ተሽከርካሪ ሰሌዳ ቁጥር ያስገቡ።',
+    'Enter the plate number of your vehicle or another vehicle.',
+    'የእርስዎን ወይም የሌላ ተሽከርካሪ ሰሌዳ ቁጥር ያስገቡ።',
   );
 
   static String get nothingDue =>
@@ -88,8 +96,8 @@ abstract final class PaymentStrings {
   );
 
   static String get pendingDescription => t(
-    'Check, continue or cancel this payment before starting another.',
-    'ሌላ ክፍያ ከመጀመርዎ በፊት ይህን ክፍያ ያረጋግጡ፣ ይቀጥሉ ወይም ይሰርዙ።',
+    'Check or cancel a pending payment before paying again for the same vehicle.',
+    'ለዚሁ ተሽከርካሪ እንደገና ከመክፈልዎ በፊት ክፍያውን ያረጋግጡ ወይም ይሰርዙ።',
   );
 
   static String get paymentSuccess => t('Payment successful', 'ክፍያው ተሳክቷል');
