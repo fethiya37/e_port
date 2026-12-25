@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/brand_colors.dart';
 import '../features/auth/data/auth_service.dart';
+import '../features/payments/presentation/payment_screen.dart';
+import '../features/profile/presentation/profile_screen.dart';
+import '../features/route_assignments/presentation/route_assignments_screen.dart';
 import '../l10n/app_localizations.dart';
 
-import '../features/payments/presentation/payment_screen.dart';
-import '../features/route_assignments/presentation/route_assignments_screen.dart';
-import '../features/profile/presentation/profile_screen.dart';
-
 class MainLayout extends StatefulWidget {
-  final VoidCallback onLogout;
   const MainLayout({super.key, required this.onLogout});
+
+  final VoidCallback onLogout;
 
   @override
   State<MainLayout> createState() => _MainLayoutState();
@@ -24,86 +27,104 @@ class _MainLayoutState extends State<MainLayout> {
 
     final items = <_TabItem>[
       _TabItem(
-        l10n.routeAssignments,
-        Icons.map_outlined,
-        const RouteAssignmentsScreen(),
+        label: l10n.routeAssignments,
+        icon: Icons.route_outlined,
+        selectedIcon: Icons.route_rounded,
+        page: const RouteAssignmentsScreen(),
       ),
       if (isDriver)
-        _TabItem(l10n.payments, Icons.payments_outlined, const PaymentScreen()),
+        _TabItem(
+          label: l10n.payments,
+          icon: Icons.account_balance_wallet_outlined,
+          selectedIcon: Icons.account_balance_wallet_rounded,
+          page: const PaymentScreen(),
+        ),
       _TabItem(
-        l10n.profile,
-        Icons.person_outline,
-        ProfileScreen(onLogout: widget.onLogout),
+        label: l10n.profile,
+        icon: Icons.person_outline_rounded,
+        selectedIcon: Icons.person_rounded,
+        page: ProfileScreen(onLogout: widget.onLogout),
       ),
     ];
 
-    final clampedIndex = _index.clamp(0, items.length - 1);
-    const blue = Color(0xFF0EA5E9);
-    final grey = Colors.grey.shade500;
+    final selectedIndex = _index.clamp(0, items.length - 1).toInt();
 
     return Scaffold(
-      body: items[clampedIndex].page,
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border(
-              top: BorderSide(color: Colors.grey.shade200, width: 1),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.04),
-                blurRadius: 6,
-                offset: const Offset(0, -2),
+      backgroundColor: EportBrandColors.background,
+      body: items[selectedIndex].page,
+      bottomNavigationBar: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          systemNavigationBarColor: Colors.white,
+          systemNavigationBarIconBrightness: Brightness.dark,
+          systemNavigationBarDividerColor: Colors.transparent,
+        ),
+        child: _buildNavigationBar(context, items, selectedIndex),
+      ),
+    );
+  }
+
+  Widget _buildNavigationBar(
+    BuildContext context,
+    List<_TabItem> items,
+    int selectedIndex,
+  ) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: EportBrandColors.surface,
+        border: Border(
+          top: BorderSide(color: EportBrandColors.border, width: 1),
+        ),
+      ),
+      child: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          backgroundColor: EportBrandColors.surface,
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: EportBrandColors.primaryLight,
+          indicatorShape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          elevation: 0,
+          height: 64,
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+
+            return IconThemeData(
+              size: 24,
+              color: selected
+                  ? EportBrandColors.primary
+                  : EportBrandColors.textSecondary,
+            );
+          }),
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+
+            return textTheme.labelSmall?.copyWith(
+              color: selected
+                  ? EportBrandColors.primary
+                  : EportBrandColors.textSecondary,
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+            );
+          }),
+        ),
+        child: NavigationBar(
+          selectedIndex: selectedIndex,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          onDestinationSelected: (index) {
+            setState(() {
+              _index = index;
+            });
+          },
+          destinations: [
+            for (final item in items)
+              NavigationDestination(
+                icon: Icon(item.icon),
+                selectedIcon: Icon(item.selectedIcon),
+                label: item.label,
               ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: List.generate(items.length, (i) {
-              final selected = i == clampedIndex;
-              return Expanded(
-                child: InkWell(
-                  onTap: () => setState(() => _index = i),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? blue.withOpacity(0.10)
-                          : Colors.transparent,
-                      border: selected
-                          ? const Border(top: BorderSide(color: blue, width: 2))
-                          : null,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          items[i].icon,
-                          color: selected ? blue : grey,
-                          size: 26,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          items[i].label,
-                          style: TextStyle(
-                            color: selected ? blue : grey,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
+          ],
         ),
       ),
     );
@@ -111,8 +132,15 @@ class _MainLayoutState extends State<MainLayout> {
 }
 
 class _TabItem {
+  const _TabItem({
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+    required this.page,
+  });
+
   final String label;
   final IconData icon;
+  final IconData selectedIcon;
   final Widget page;
-  const _TabItem(this.label, this.icon, this.page);
 }

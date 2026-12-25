@@ -1,8 +1,8 @@
 name: e_port
-description: "A new Flutter project."
+description: "E-PORT Transport Management Mobile Application"
 publish_to: "none"
 
-version: 1.0.0+1
+version: 1.1.1+5
 
 environment:
   sdk: ^3.9.0
@@ -10,24 +10,21 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
   flutter_localizations:
     sdk: flutter
-  google_fonts: ^6.3.1
-  dio: ^5.5.0
+
   flutter_secure_storage: ^9.2.2
-  shared_preferences: ^2.3.2
-  jwt_decode: ^0.3.1
-  ethiopian_calendar_plus: ^1.0.6
   http: ^1.2.1
-  cupertino_icons: ^1.0.8
-  url_launcher: ^6.3.0
-  webview_flutter: ^4.7.0
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
   flutter_lints: ^6.0.0
-  flutter_launcher_icons: ^0.13.1
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: 2.4.7
 
 flutter:
   uses-material-design: true
@@ -36,12 +33,39 @@ flutter:
     - assets/icon.png
     - assets/icons/chapa.png
     - assets/icons/telebirr.png
-    - assets/icons/chapaa.png
-    - assets/illustrations/
+    - assets/translations/
+    - assets/fonts/manrope/OFL.txt
+    - assets/fonts/noto_sans_ethiopic/OFL.txt
+
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/manrope/Manrope.ttf
+
+    - family: NotoSansEthiopic
+      fonts:
+        - asset: assets/fonts/noto_sans_ethiopic/NotoSansEthiopic.ttf
 
 flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/icon.png"
-  adaptive_icon_background: "#87CEFA"
+  adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: "assets/icon.png"
+  adaptive_icon_foreground_inset: 18
+
+flutter_native_splash:
+  android: true
+  ios: false
+  web: false
+
+  color: "#FFFFFF"
+  color_dark: "#FFFFFF"
+  image: assets/splash_icon.png
+  image_dark: assets/splash_icon.png
+
+  android_12:
+    color: "#FFFFFF"
+    color_dark: "#FFFFFF"
+    image: assets/splash_icon.png
+    image_dark: assets/splash_icon.png

@@ -7,14 +7,16 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 final Map<String, WidgetBuilder> appRoutes = {
   '/login': (_) => LoginScreen(
-        onLoginSuccess: () =>
-            navigatorKey.currentState?.pushNamedAndRemoveUntil('/', (r) => false),
-      ),
+    onLoginSuccess: () =>
+        navigatorKey.currentState?.pushNamedAndRemoveUntil('/', (r) => false),
+  ),
   '/': (_) => MainLayout(
-        onLogout: () async {
-          await logout();
-          navigatorKey.currentState
-              ?.pushNamedAndRemoveUntil('/login', (r) => false);
-        },
-      ),
+    onLogout: () async {
+      await logout();
+      navigatorKey.currentState?.pushNamedAndRemoveUntil(
+        '/login',
+        (r) => false,
+      );
+    },
+  ),
 };

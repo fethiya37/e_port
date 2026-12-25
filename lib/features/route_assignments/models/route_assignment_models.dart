@@ -1,3 +1,5 @@
+enum RoutePaymentCoverage { valid, expired, missingDate, unavailable }
+
 class RouteInfo {
   final int id;
   final String departure;
@@ -9,11 +11,13 @@ class RouteInfo {
     required this.arrival,
   });
 
-  factory RouteInfo.fromJson(Map<String, dynamic> j) => RouteInfo(
-    id: j['id'] as int,
-    departure: j['departure'] as String,
-    arrival: j['arrival'] as String,
-  );
+  factory RouteInfo.fromJson(Map<String, dynamic> json) {
+    return RouteInfo(
+      id: json['id'] as int,
+      departure: json['departure'] as String,
+      arrival: json['arrival'] as String,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -35,13 +39,16 @@ class RouteAssignmentItem {
     required this.route,
   });
 
-  factory RouteAssignmentItem.fromJson(Map<String, dynamic> j) =>
-      RouteAssignmentItem(
-        status: j['status'] as String,
-        startDate: DateTime.parse(j['start_date_gc'] as String),
-        endDate: DateTime.parse(j['end_date_gc'] as String),
-        route: RouteInfo.fromJson(j['route'] as Map<String, dynamic>),
-      );
+  factory RouteAssignmentItem.fromJson(Map<String, dynamic> json) {
+    return RouteAssignmentItem(
+      status: json['status'] as String,
+      startDate: DateTime.parse(json['start_date_gc'] as String),
+      endDate: DateTime.parse(json['end_date_gc'] as String),
+      route: RouteInfo.fromJson(
+        Map<String, dynamic>.from(json['route'] as Map),
+      ),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'status': status,
@@ -60,6 +67,7 @@ class VisibleCoverage {
   final bool notFullFilled;
   final bool? maintenance;
   final String? vehicleStatus;
+  final bool? paymentCoverageValid;
 
   const VisibleCoverage({
     required this.associationName,
@@ -70,30 +78,86 @@ class VisibleCoverage {
     required this.notFullFilled,
     this.maintenance,
     this.vehicleStatus,
+    this.paymentCoverageValid,
   });
 
-  factory VisibleCoverage.fromJson(Map<String, dynamic> j) => VisibleCoverage(
-    associationName: j['association_name'] as String?,
-    plateNumber: j['plate_number'] as String?,
-    driverName: j['driver_name'] as String?,
-    driverActiveUntil: j['driver_active_until'] as String?,
-    assignments: (j['assignments'] as List<dynamic>? ?? [])
-        .map((x) => RouteAssignmentItem.fromJson(x as Map<String, dynamic>))
-        .toList(),
-    notFullFilled: j['not_full_filled'] == true,
-    maintenance: j['maintenance'] as bool?,
-    vehicleStatus: j['vehicle_status'] as String?,
-  );
+  static String? _text(dynamic value) {
+    if (value == null) return null;
+
+    final text = value.toString().trim();
+
+    return text.isEmpty ? null : text;
+  }
+
+  String? get normalizedVehicleStatus => vehicleStatus?.trim().toUpperCase();
+
+  bool get isMaintenance =>
+      maintenance == true || normalizedVehicleStatus == 'MAINTENANCE';
+
+  bool get isActive => normalizedVehicleStatus == 'ACTIVE';
+
+  bool get isInactive => normalizedVehicleStatus == 'INACTIVE';
+
+  bool get hasAssignments => assignments.isNotEmpty;
+
+  bool get hasPaymentDate =>
+      driverActiveUntil != null && driverActiveUntil!.trim().isNotEmpty;
+
+  DateTime? get paidUntilDate =>
+      hasPaymentDate ? DateTime.tryParse(driverActiveUntil!) : null;
+
+  RoutePaymentCoverage get paymentCoverage {
+    if (driverName == null && !hasPaymentDate) {
+      return RoutePaymentCoverage.unavailable;
+    }
+
+    if (!hasPaymentDate) {
+      return RoutePaymentCoverage.missingDate;
+    }
+
+    if (paymentCoverageValid == true) {
+      return RoutePaymentCoverage.valid;
+    }
+
+    if (paymentCoverageValid == false) {
+      return RoutePaymentCoverage.expired;
+    }
+
+    return RoutePaymentCoverage.unavailable;
+  }
+
+  factory VisibleCoverage.fromJson(Map<String, dynamic> json) {
+    final rawAssignments = json['assignments'] as List<dynamic>? ?? [];
+
+    return VisibleCoverage(
+      associationName: _text(json['association_name']),
+      plateNumber: _text(json['plate_number']),
+      driverName: _text(json['driver_name']),
+      driverActiveUntil: _text(json['driver_active_until']),
+      assignments: rawAssignments
+          .map(
+            (item) => RouteAssignmentItem.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList(),
+      notFullFilled: json['not_full_filled'] == true,
+      maintenance: json['maintenance'] as bool?,
+      vehicleStatus: _text(json['vehicle_status']),
+      paymentCoverageValid: json['payment_coverage_valid'] as bool?,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'association_name': associationName,
     'plate_number': plateNumber,
     'driver_name': driverName,
     'driver_active_until': driverActiveUntil,
-    'assignments': assignments.map((e) => e.toJson()).toList(),
+    'assignments': assignments.map((item) => item.toJson()).toList(),
     'not_full_filled': notFullFilled,
     'maintenance': maintenance,
     'vehicle_status': vehicleStatus,
+    'payment_coverage_valid': paymentCoverageValid,
   };
 }
 

@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../data/auth_service.dart';
+
+import '../../../core/app_locale.dart';
+import '../../../core/theme.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../widgets/language_switcher.dart';
-import '../../../utils/language_helper.dart';
+import '../../../widgets/app_feedback.dart';
+import '../../../widgets/app_status_badge.dart';
+import '../data/auth_service.dart';
+import 'widgets/login_header.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.onLoginSuccess});
+
   final VoidCallback onLoginSuccess;
 
   @override
@@ -14,322 +19,347 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _phoneCtrl = TextEditingController();
-  final _passCtrl = TextEditingController();
-  final FocusNode _phoneFocus = FocusNode();
+  final _phoneController = TextEditingController();
+  final _passwordController = TextEditingController();
+
+  static const Color _buttonColor = Color(0xFF075FCF);
 
   bool _loading = false;
   bool _showPassword = false;
+
   String? _error;
 
-  static const _gradA = Color(0xFF0ea5e9);
-  static const _gradB = Color(0xFF0284c7);
-  static const _gradC = Color(0xFF0c4a6e);
-
-  @override
-  void initState() {
-    super.initState();
-    _phoneFocus.addListener(() {
-      if (_phoneFocus.hasFocus && _phoneCtrl.text.isEmpty) {
-        _phoneCtrl.text = '+251';
-        _phoneCtrl.selection = TextSelection.fromPosition(
-          TextPosition(offset: _phoneCtrl.text.length),
-        );
-      }
-    });
-  }
-
-  void _onPhoneChanged(String value) {
-    if (!value.startsWith('+251') || value.length < 4) {
-      _phoneCtrl.text = '+251';
-      _phoneCtrl.selection = TextSelection.fromPosition(
-        TextPosition(offset: _phoneCtrl.text.length),
-      );
-    }
-  }
-
   Future<void> _submit() async {
-    FocusScope.of(context).unfocus();
     if (_loading) return;
 
-    final phoneForApi = _phoneCtrl.text.trim();
-    // Trim password to remove leading/trailing spaces from copy-paste
-    final password = _passCtrl.text.trim();
+    FocusScope.of(context).unfocus();
 
-    if (phoneForApi.length != 13) {
-      setState(() => _error = 'ስልክ ቁጥርዎ 13 አሃዝ መሆን አለት');
+    final phone = _phoneController.text.trim();
+    final password = _passwordController.text.trim();
+
+    if (!RegExp(r'^[0-9]{9}$').hasMatch(phone)) {
+      setState(() {
+        _error = AppLocale.translate(
+          en: 'Enter a valid 9-digit phone number.',
+          am: 'ትክክለኛ የ9 አሃዝ ስልክ ቁጥር ያስገቡ።',
+        );
+      });
+
       return;
     }
+
     if (password.length < 4) {
-      setState(() => _error = 'የይለፍ ቃል ቢያንስ 4 አሃዝ መሆን አለት');
+      setState(() {
+        _error = AppLocale.translate(
+          en: 'Password must contain at least 4 characters.',
+          am: 'የይለፍ ቃል ቢያንስ 4 ቁምፊዎች ሊኖሩት ይገባል።',
+        );
+      });
+
       return;
     }
 
     setState(() {
-      _error = null;
       _loading = true;
+      _error = null;
     });
 
     try {
-      final resp = await login(phoneForApi, password);
-      if (resp.success) {
+      final result = await login('+251$phone', password);
+
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _error = result.error;
+      });
+
+      if (result.success) {
         widget.onLoginSuccess();
-      } else {
-        setState(() => _error = resp.error ?? 'መግባት አልተሳካም');
       }
     } catch (_) {
-      setState(() => _error = 'የኔትዎርክ ችግር። እባክዎን ደግመው ይሞክሩ።');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
+      if (!mounted) return;
 
-  InputDecoration _underlineDecoration({
-    String? hintText,
-    Widget? prefixIcon,
-    Widget? suffixIcon,
-  }) {
-    return InputDecoration(
-      hintText: hintText,
-      hintStyle: TextStyle(color: Colors.grey.shade400),
-      prefixIcon: prefixIcon,
-      suffixIcon: suffixIcon,
-      enabledBorder: UnderlineInputBorder(
-        borderSide: BorderSide(color: Colors.grey.shade300, width: 1),
-      ),
-      focusedBorder: const UnderlineInputBorder(
-        borderSide: BorderSide(color: _gradA, width: 2),
-      ),
-      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-    );
+      setState(() {
+        _loading = false;
+        _error = AppLocale.translate(
+          en: 'Unable to connect. Please try again.',
+          am: 'መገናኘት አልተቻለም። እባክዎን ደግመው ይሞክሩ።',
+        );
+      });
+    }
   }
 
   @override
   void dispose() {
-    _phoneCtrl.dispose();
-    _passCtrl.dispose();
-    _phoneFocus.dispose();
+    _phoneController.dispose();
+    _passwordController.dispose();
+
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final mq = MediaQuery.of(context);
-    final h = mq.size.height;
-    final safeTop = mq.padding.top;
-    final headerH = (h * 0.24).clamp(160.0, 280.0);
-
     return Scaffold(
-      body: Container(
-        height: h,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.topRight,
-            colors: [_gradA, _gradB, _gradC],
+      backgroundColor: AppColors.surface,
+      resizeToAvoidBottomInset: true,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: CustomScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              const SliverToBoxAdapter(child: LoginHeader()),
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+                        child: _buildLoginForm(context),
+                      ),
+                      const Spacer(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+                        child: Text(
+                          '© E-PORT',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        child: Column(
-          children: [
-            Container(
-              height: headerH,
-              padding: EdgeInsets.fromLTRB(20, safeTop, 20, 0),
-              child: Stack(
-                children: [
-                  Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        ClipOval(
-                          child: Image.asset(
-                            'assets/icon.png',
-                            height: 80,
-                            width: 80,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          l10n.appTitle,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 30,
-                            fontWeight: FontWeight.w800,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: LanguageSwitcher(
-                      onLanguageSelected: (String languageCode) {
-                        LanguageHelper.changeLanguage(context, languageCode);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(26),
-                ),
-                child: Container(
-                  color: Colors.white,
-                  width: double.infinity,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_error != null)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(10),
-                            margin: const EdgeInsets.only(bottom: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.red.withOpacity(0.06),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.red.shade200),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  Icons.error_outline,
-                                  color: Colors.red.shade400,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    _error!,
-                                    style: TextStyle(
-                                      color: Colors.red.shade700,
-                                      height: 1.3,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        Text(
-                          l10n.phoneNumber,
-                          style: const TextStyle(
-                            color: _gradA,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        TextField(
-                          controller: _phoneCtrl,
-                          focusNode: _phoneFocus,
-                          keyboardType: TextInputType.phone,
-                          enabled: !_loading,
-                          inputFormatters: [
-                            LengthLimitingTextInputFormatter(13),
-                          ],
-                          decoration: _underlineDecoration(
-                            hintText: l10n.phoneNumber,
-                            prefixIcon: const Icon(Icons.phone_iphone),
-                          ),
-                          onChanged: _onPhoneChanged,
-                          onSubmitted: (_) => _submit(),
-                          textInputAction: TextInputAction.next,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          l10n.password,
-                          style: const TextStyle(
-                            color: _gradA,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        TextField(
-                          controller: _passCtrl,
-                          enabled: !_loading,
-                          obscureText: !_showPassword,
-                          decoration: _underlineDecoration(
-                            hintText: l10n.password,
-                            prefixIcon: const Icon(Icons.lock_outline),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                _showPassword
-                                    ? Icons.visibility_off
-                                    : Icons.visibility,
-                              ),
-                              onPressed: () => setState(
-                                () => _showPassword = !_showPassword,
-                              ),
-                            ),
-                          ),
-                          onSubmitted: (_) => _submit(),
-                          textInputAction: TextInputAction.done,
-                        ),
-                        const SizedBox(height: 40),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                                colors: [_gradA, _gradB],
-                              ),
-                              borderRadius: BorderRadius.circular(26),
-                            ),
-                            child: ElevatedButton(
-                              onPressed: _loading ? null : _submit,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(26),
-                                ),
-                                foregroundColor: Colors.white,
-                              ),
-                              child: _loading
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              Colors.white,
-                                            ),
-                                      ),
-                                    )
-                                  : Text(
-                                      l10n.login,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.5,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+      ),
+    );
+  }
+
+  Widget _buildLoginForm(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    return AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_error != null) ...[
+            AppFeedback(message: _error!, status: AppStatus.danger),
+            const SizedBox(height: 20),
           ],
+          _buildLabel(context, l10n.phoneNumber),
+          const SizedBox(height: 9),
+          _buildPhoneField(context),
+          const SizedBox(height: 22),
+          _buildLabel(context, l10n.password),
+          const SizedBox(height: 9),
+          _buildPasswordField(context),
+          const SizedBox(height: 28),
+          _buildSignInButton(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLabel(BuildContext context, String label) {
+    return Text(
+      label,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        color: AppColors.textPrimary,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        height: 1.4,
+      ),
+    );
+  }
+
+  Widget _buildPhoneField(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+
+    return TextField(
+      controller: _phoneController,
+      enabled: !_loading,
+      keyboardType: TextInputType.phone,
+      textInputAction: TextInputAction.next,
+      autofillHints: const [AutofillHints.telephoneNumberNational],
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(9),
+      ],
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontSize: 14,
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w500,
+      ),
+      decoration:
+          _inputDecoration(
+            context,
+            hintText: '9XX XXX XXX',
+            semanticLabel: l10n.phoneNumber,
+          ).copyWith(
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 64,
+              minHeight: 0,
+            ),
+            prefixIcon: Container(
+              margin: const EdgeInsets.symmetric(vertical: 13),
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              decoration: const BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: AppColors.border, width: 1),
+                ),
+              ),
+              child: Text(
+                '+251',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+    );
+  }
+
+  Widget _buildPasswordField(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+
+    return TextField(
+      controller: _passwordController,
+      enabled: !_loading,
+      obscureText: !_showPassword,
+      keyboardType: TextInputType.visiblePassword,
+      textInputAction: TextInputAction.done,
+      autofillHints: const [AutofillHints.password],
+      autocorrect: false,
+      enableSuggestions: false,
+      onSubmitted: (_) => _submit(),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: AppColors.textPrimary,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+      ),
+      decoration:
+          _inputDecoration(
+            context,
+            hintText: AppLocale.translate(
+              en: 'Enter your password',
+              am: 'የይለፍ ቃልዎን ያስገቡ',
+            ),
+            semanticLabel: l10n.password,
+          ).copyWith(
+            suffixIconConstraints: const BoxConstraints(
+              minHeight: 48,
+              minWidth: 48,
+            ),
+            suffixIcon: IconButton(
+              onPressed: _loading
+                  ? null
+                  : () {
+                      setState(() {
+                        _showPassword = !_showPassword;
+                      });
+                    },
+              tooltip: _showPassword
+                  ? AppLocale.translate(en: 'Hide password', am: 'የይለፍ ቃል ደብቅ')
+                  : AppLocale.translate(en: 'Show password', am: 'የይለፍ ቃል አሳይ'),
+              icon: Icon(
+                _showPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+    );
+  }
+
+  InputDecoration _inputDecoration(
+    BuildContext context, {
+    required String hintText,
+    required String semanticLabel,
+  }) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: AppColors.border, width: 1),
+    );
+
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        color: AppColors.textSecondary,
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
+      ),
+      filled: true,
+      fillColor: AppColors.surface,
+      isDense: true,
+      semanticCounterText: semanticLabel,
+      constraints: const BoxConstraints(minHeight: 51),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+      border: border,
+      enabledBorder: border,
+      disabledBorder: border,
+      focusedBorder: border.copyWith(
+        borderSide: const BorderSide(color: _buttonColor, width: 1.4),
+      ),
+      errorBorder: border.copyWith(
+        borderSide: const BorderSide(color: AppColors.danger),
+      ),
+      focusedErrorBorder: border.copyWith(
+        borderSide: const BorderSide(color: AppColors.danger, width: 1.4),
+      ),
+    );
+  }
+
+  Widget _buildSignInButton(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        onPressed: _loading ? null : _submit,
+        style: FilledButton.styleFrom(
+          backgroundColor: _buttonColor,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: _buttonColor.withValues(alpha: 0.7),
+          disabledForegroundColor: Colors.white,
+          minimumSize: const Size(double.infinity, 50),
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          textStyle: theme.textTheme.labelLarge?.copyWith(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
         ),
+        child: _loading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2.2,
+                ),
+              )
+            : Text(AppLocale.translate(en: 'Sign in', am: 'ግባ')),
       ),
     );
   }

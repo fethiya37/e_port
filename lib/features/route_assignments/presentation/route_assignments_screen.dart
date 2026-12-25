@@ -1,17 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/app_locale.dart';
+import '../../../core/brand_colors.dart';
 import '../../../layout/feature_layout.dart';
-import '../../../widgets/language_switcher.dart';
-import '../../../l10n/app_localizations.dart';
-import '../data/route_assignments_api.dart';
-import '../../../utils/ethiopian_calendar.dart';
+import '../../../widgets/app_brand_header.dart';
+import '../../../widgets/app_feedback.dart';
 import '../../auth/data/auth_service.dart';
-import '../../../features/route_assignments/models/route_assignment_models.dart';
-import '../../../utils/language_helper.dart';
+import '../data/route_assignments_api.dart';
+import '../models/route_assignment_models.dart' show VisibleCoverage;
+import 'route_assignment_strings.dart';
+import 'widgets/route_assignment_cards.dart';
+import 'widgets/route_assignment_search.dart';
+import 'widgets/route_assignment_status.dart';
+import 'widgets/route_state_illustration.dart';
 
 class RouteAssignmentsScreen extends StatefulWidget {
   const RouteAssignmentsScreen({super.key, this.initialPlate});
+
   final String? initialPlate;
 
   @override
@@ -19,453 +24,287 @@ class RouteAssignmentsScreen extends StatefulWidget {
 }
 
 class _RouteAssignmentsScreenState extends State<RouteAssignmentsScreen> {
-  bool _isUnauthorizedMsg(String? msg) {
-    if (msg == null) return false;
-    final m = msg.toLowerCase();
-    return m.contains('unauthorized') ||
-        m.contains('forbidden') ||
-        m.contains('401') ||
-        m.contains('403');
-  }
+  final _searchController = TextEditingController();
 
-  final _searchCtrl = TextEditingController();
-  bool loading = false;
-  String? error;
-  VisibleCoverage? result;
-  bool notFullFilled = false;
-  bool isMaintenance = false;
+  VisibleCoverage? _coverage;
+  RouteRequestFailure? _failure;
+
+  String? _ownPlate;
+  String? _lastRequestedPlate;
+  int? _lastRequestedDriverId;
+
+  bool _loading = false;
+  bool _viewingOwnVehicle = false;
+
+  int? get _ownDriverId {
+    final user = currentUser;
+
+    if (user?.userType != 'Driver') {
+      return null;
+    }
+
+    return user?.driverId;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (currentUser?.userType == 'Driver' && currentUser?.driverId != null) {
-      _loadForDriver(currentUser!.driverId!);
-    } else if (widget.initialPlate != null &&
-        widget.initialPlate!.trim().isNotEmpty) {
-      _searchCtrl.text = widget.initialPlate!;
-      _doSearch();
+
+    final driverId = _ownDriverId;
+    final initialPlate = widget.initialPlate?.trim();
+
+    if (driverId != null) {
+      _load(driverId: driverId);
+    } else if (initialPlate != null && initialPlate.isNotEmpty) {
+      _searchController.text = initialPlate.toUpperCase();
+
+      _load(plate: initialPlate);
     }
   }
 
-  Future<void> _loadForDriver(int driverId) async {
+  Future<void> _load({int? driverId, String? plate}) async {
+    if (_loading) return;
+
+    final requestedPlate = plate?.trim().toUpperCase();
+
+    if (driverId == null &&
+        (requestedPlate == null || requestedPlate.isEmpty)) {
+      return;
+    }
+
     setState(() {
-      loading = true;
-      error = null;
-      result = null;
-      notFullFilled = false;
-      isMaintenance = false;
+      _loading = true;
+      _coverage = null;
+      _failure = null;
+
+      _lastRequestedPlate = requestedPlate;
+      _lastRequestedDriverId = driverId;
+
+      _viewingOwnVehicle = driverId != null && driverId == _ownDriverId;
     });
 
-    final res = await fetchVisibleCoverageByDriverId(driverId: driverId);
+    try {
+      final result = driverId != null
+          ? await fetchVisibleCoverageByDriverId(driverId: driverId)
+          : await fetchVisibleCoverageByPlate(plateNumber: requestedPlate!);
 
-    if (!mounted) return;
-    setState(() {
-      loading = false;
-      if (res.success && res.data != null) {
-        if (res.data!.notFullFilled) {
-          notFullFilled = true;
-          if (res.data!.vehicleStatus == 'MAINTENANCE') {
-            isMaintenance = true;
-          }
-        } else {
-          result = res.data!;
-          if (res.data!.plateNumber != null) {
-            _searchCtrl.text = res.data!.plateNumber!;
-          }
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _coverage = result.data;
+
+        if (!result.success) {
+          _failure =
+              result.failure ??
+              const RouteRequestFailure(code: 'UNKNOWN_ERROR');
         }
-      } else {
-        if (!_isUnauthorizedMsg(res.error)) {
-          error = res.error ?? 'መረጃ መጫን አልተሳካም።';
+
+        final returnedPlate = result.data?.plateNumber?.trim().toUpperCase();
+
+        if (returnedPlate != null && returnedPlate.isNotEmpty) {
+          _searchController.text = returnedPlate;
+
+          if (driverId != null && driverId == _ownDriverId) {
+            _ownPlate = returnedPlate;
+          }
+        } else if (driverId != null &&
+            driverId == _ownDriverId &&
+            _failure?.code == 'DRIVER_HAS_NO_VEHICLE') {
+          _ownPlate = null;
+          _searchController.clear();
         }
-      }
-    });
+
+        _viewingOwnVehicle =
+            _viewingOwnVehicle ||
+            (_ownPlate != null && returnedPlate == _ownPlate);
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+
+        _failure = const RouteRequestFailure(code: 'UNKNOWN_ERROR');
+      });
+    }
   }
 
-  Future<void> _doSearch() async {
-    final plate = _searchCtrl.text.trim().toUpperCase();
+  Future<void> _search() async {
+    if (_loading) return;
+
+    final plate = _searchController.text.trim().toUpperCase();
+
     if (plate.isEmpty) return;
 
-    setState(() {
-      loading = true;
-      error = null;
-      result = null;
-      notFullFilled = false;
-      isMaintenance = false;
-    });
+    FocusScope.of(context).unfocus();
 
-    final res = await fetchVisibleCoverageByPlate(plateNumber: plate);
+    _searchController.text = plate;
 
-    if (!mounted) return;
-    setState(() {
-      loading = false;
-      if (res.success && res.data != null) {
-        if (res.data!.notFullFilled) {
-          notFullFilled = true;
-          if (res.data!.vehicleStatus == 'MAINTENANCE') {
-            isMaintenance = true;
-          }
-        } else {
-          result = res.data!;
-        }
-      } else {
-        if (!_isUnauthorizedMsg(res.error)) {
-          error = res.error ?? 'መረጃ ማግኘት አልተሳካም።';
-        }
-      }
-    });
+    await _load(plate: plate);
   }
 
-  Widget _buildSearchHeader(AppLocalizations l10n) {
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _searchCtrl,
-            style: const TextStyle(color: Colors.white),
-            cursorColor: Colors.white,
-            onSubmitted: (_) => _doSearch(),
-            decoration: InputDecoration(
-              hintText: l10n.searchPlate,
-              hintStyle: const TextStyle(color: Colors.white70),
-              filled: true,
-              fillColor: Colors.transparent,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Colors.white70, width: 1),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Colors.white70, width: 1),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Colors.white, width: 1.2),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                vertical: 14,
-                horizontal: 16,
-              ),
-            ),
+  Future<void> _returnToOwnVehicle() async {
+    if (_loading) return;
+
+    final driverId = _ownDriverId;
+
+    if (driverId == null) return;
+
+    FocusScope.of(context).unfocus();
+
+    _searchController.text = _ownPlate ?? '';
+
+    await _load(driverId: driverId);
+  }
+
+  Future<void> _refresh() async {
+    if (_loading) return;
+
+    FocusScope.of(context).unfocus();
+
+    if (_lastRequestedDriverId != null) {
+      await _load(driverId: _lastRequestedDriverId);
+
+      return;
+    }
+
+    if (_lastRequestedPlate != null) {
+      _searchController.text = _lastRequestedPlate!;
+
+      await _load(plate: _lastRequestedPlate);
+
+      return;
+    }
+
+    if (_ownDriverId != null) {
+      await _returnToOwnVehicle();
+    } else {
+      await _search();
+    }
+  }
+
+  bool _isOwnVehicle(VisibleCoverage coverage) {
+    if (_ownDriverId == null || coverage.plateNumber == null) {
+      return false;
+    }
+
+    return _viewingOwnVehicle ||
+        (_ownPlate != null &&
+            coverage.plateNumber?.trim().toUpperCase() == _ownPlate);
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Locale>(
+      valueListenable: AppLocale.notifier,
+      builder: (context, locale, child) {
+        return FeatureLayout(
+          title: RouteAssignmentStrings.title,
+          useBrandHeader: true,
+          showHeaderLogo: true,
+          headerActions: const AppBrandLanguageMenu(),
+          headerChild: RouteAssignmentSearch(
+            controller: _searchController,
+            loading: _loading,
+            ownPlate: _ownPlate,
+            onSearch: _search,
+            onReturnToOwnVehicle: _ownDriverId != null
+                ? _returnToOwnVehicle
+                : null,
+            showReturnToOwnVehicle: !_viewingOwnVehicle || _failure != null,
           ),
-        ),
-        const SizedBox(width: 8),
-        SizedBox(
-          height: 50,
-          width: 50,
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.transparent,
-              shadowColor: Colors.transparent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: Colors.white70, width: 1),
-              ),
-              padding: EdgeInsets.zero,
-            ),
-            onPressed: loading ? null : _doSearch,
-            child: loading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : const Icon(Icons.search, size: 22),
-          ),
-        ),
-      ],
-    );
-  }
-
-  String _getAssociationName() {
-    if (currentUser?.associationName != null &&
-        currentUser!.associationName!.isNotEmpty) {
-      return currentUser!.associationName!;
-    }
-    if (currentUser?.associationId != null) {
-      return 'Association #${currentUser!.associationId}';
-    }
-    return '—';
-  }
-
-  String _getPaidUntilText(AppLocalizations l10n, String? activeUntil) {
-    if (activeUntil == null || activeUntil.isEmpty) {
-      return l10n.noPayment;
-    }
-    final ecDate = ecFromIsoShort(activeUntil);
-    return '$ecDate ${l10n.paidUntil}';
-  }
-
-  Widget _routeIllustration() {
-    return Image.asset(
-      'assets/illustrations/gps_navigator_amico.png',
-      height: 220,
-      width: 220,
-      fit: BoxFit.contain,
-      errorBuilder: (context, error, stackTrace) {
-        return Icon(
-          Icons.route_outlined,
-          size: 130,
-          color: Colors.grey.shade300,
+          bodyPadding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+          body: _buildContent(),
         );
       },
     );
   }
 
-  Widget _emptyState() {
+  Widget _buildContent() {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: AppLoading(),
+      );
+    }
+
+    final coverage = _coverage;
+    final failure = _failure;
+
+    if (coverage != null) {
+      if (failure != null) {
+        return RouteFailureMessage(
+          failure: failure,
+          builder: (message) {
+            return _buildCoverage(coverage, issueMessage: message);
+          },
+        );
+      }
+
+      return _buildCoverage(coverage);
+    }
+
+    if (failure != null) {
+      return RouteFailureView(
+        failure: failure,
+        onRetry: _refresh,
+        searchedPlate: _lastRequestedPlate ?? _searchController.text.trim(),
+      );
+    }
+
+    return const RouteStatusContent(
+      state: RouteIllustrationState.awaitingAssignment,
+      initialSearch: true,
+    );
+  }
+
+  Widget _buildCoverage(VisibleCoverage coverage, {String? issueMessage}) {
+    final state = RouteStatusContent.resolve(coverage);
+
+    final showRoutes = state == RouteIllustrationState.assigned;
+
+    final description = state == RouteIllustrationState.incomplete
+        ? issueMessage ?? RouteAssignmentStrings.incompleteReason(coverage)
+        : null;
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 40),
-        Center(child: _routeIllustration()),
-        const SizedBox(height: 12),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-
-    return FeatureLayout(
-      title: l10n.routeAssignments,
-      icon: Icons.map_outlined,
-      headerChild: _buildSearchHeader(l10n),
-      headerActions: LanguageSwitcher(
-        onLanguageSelected: (String languageCode) {
-          LanguageHelper.changeLanguage(context, languageCode);
-        },
-      ),
-      headerHeightFactor: 0.23,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (error != null) _infoCard(error!, Colors.red),
-          if (notFullFilled && isMaintenance)
-            _infoCard(l10n.maintenance, Colors.orange),
-          if (notFullFilled && !isMaintenance)
-            _infoCard(l10n.notFulfilled, Colors.blueGrey),
-          if (loading)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(40.0),
-                child: CircularProgressIndicator(),
-              ),
+        RouteVehicleCard(
+          coverage: coverage,
+          isOwnVehicle: _isOwnVehicle(coverage),
+          onRefresh: _refresh,
+          issueMessage: issueMessage,
+        ),
+        const SizedBox(height: 16),
+        if (showRoutes) ...[
+          Text(
+            RouteAssignmentStrings.assignedRoutes,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: EportBrandColors.textPrimary,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
             ),
-          if (!loading && !notFullFilled && result != null) ...[
-            _driverCard(result!, l10n),
-            if (result!.assignments.isEmpty) _emptyState(),
-            for (final a in result!.assignments) _assignmentTile(a, l10n),
-            if (result!.assignments.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              Center(child: _routeIllustration()),
-              const SizedBox(height: 12),
-            ],
+          ),
+          const SizedBox(height: 10),
+          for (final assignment in coverage.assignments) ...[
+            RouteAssignmentCard(assignment: assignment),
+            const SizedBox(height: 10),
           ],
-          if (!loading && result == null && error == null && !notFullFilled)
-            _emptyState(),
         ],
-      ),
-    );
-  }
-
-  Widget _infoCard(String msg, Color color) => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: color.withOpacity(0.08),
-      border: Border.all(color: color.withOpacity(0.3)),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Text(
-      msg,
-      style: GoogleFonts.poppins(color: color, fontWeight: FontWeight.w500),
-    ),
-  );
-
-  Widget _infoRow(String label, String? value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w600,
-              color: Colors.black87,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              value ?? "—",
-              style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _driverCard(VisibleCoverage vc, AppLocalizations l10n) {
-    final isMaintenance = vc.vehicleStatus == 'MAINTENANCE';
-    final associationName = _getAssociationName();
-    final paidUntilText = _getPaidUntilText(l10n, vc.driverActiveUntil);
-    final hasPayment =
-        vc.driverActiveUntil != null && vc.driverActiveUntil!.isNotEmpty;
-
-    return Stack(
-      children: [
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: const Color(0xFFE5E7EB)),
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x14000000),
-                blurRadius: 10,
-                offset: Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 8.0),
-                child: Row(
-                  children: [
-                    Text(
-                      l10n.driverInfo,
-                      style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (isMaintenance)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.orange.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          l10n.maintenance,
-                          style: TextStyle(
-                            color: Colors.orange,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              _infoRow('${l10n.driverName}:', vc.driverName ?? '—'),
-              _infoRow('${l10n.plateNumber}:', vc.plateNumber ?? '—'),
-              _infoRow('${l10n.association}:', associationName),
-            ],
-          ),
-        ),
-        Positioned(
-          top: 0,
-          right: 0,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: const BoxDecoration(
-              color: Color.fromARGB(255, 211, 243, 245),
-              borderRadius: BorderRadius.only(
-                topRight: Radius.circular(14),
-                bottomLeft: Radius.circular(8),
-              ),
-            ),
-            child: Text(
-              isMaintenance ? l10n.maintenance : paidUntilText,
-              style: GoogleFonts.poppins(
-                color: isMaintenance
-                    ? Colors.orange
-                    : hasPayment
-                    ? const Color.fromARGB(255, 12, 130, 214)
-                    : Colors.red.shade700,
-                fontWeight: FontWeight.w600,
-                fontSize: 12.5,
-              ),
-            ),
-          ),
+        RouteStatusContent(
+          state: state,
+          compact: showRoutes,
+          description: description,
         ),
       ],
-    );
-  }
-
-  Widget _assignmentTile(RouteAssignmentItem a, AppLocalizations l10n) {
-    final startEc = ecFormatFullFromGc(a.startDate);
-    final endEc = ecFormatFullFromGc(a.endDate);
-    final statusText = l10n.assigned;
-    final statusColor = Colors.green;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${a.route.departure} → ${a.route.arrival}',
-                  style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: statusColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  statusText,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '$startEc → $endEc',
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w500,
-              color: Colors.black87,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
